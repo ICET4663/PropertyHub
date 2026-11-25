@@ -3,7 +3,7 @@ import React, { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import {
   Bell, Building2, Check, CheckCheck, Download, Ellipsis, FileText, Folder, FolderPlus, House, Image as ImageIcon, KeyRound, Mail, Megaphone, MessageSquare,
-  Paperclip, Pencil, Plug, Receipt, Search, Send, Settings as SettingsIcon, Shield, ShieldCheck, SlidersHorizontal, Upload, UserPlus, Users, Wrench, X, TriangleAlert,
+  Pencil, Plug, Receipt, Search, Send, Settings as SettingsIcon, Shield, ShieldCheck, SlidersHorizontal, Upload, UserPlus, Users, Wrench, X, TriangleAlert,
   CircleHelp, Phone, BookOpen, LifeBuoy, RotateCcw,
 } from 'lucide-react-native';
 import { colors, radius, useBreakpoint } from '../../theme';
@@ -11,7 +11,7 @@ import { useLookup, useScope, useStore, type AuthResult, type CreateUserInput, t
 import { useRouter } from '../../nav/router';
 import { Page, PageHeader, roleLabel } from '../../components/shell';
 import {
-  Avatar, Badge, Button, Card, CardHeader, Checkbox, Chip, Dialog, Divider, EmptyState, Grid, IconTile, Input, KV, Link, Menu, Notice, ProgressBar, Row,
+  Avatar, Badge, Button, Card, CardHeader, Chip, Dialog, Divider, EmptyState, Grid, IconTile, Input, KV, Link, Menu, Notice, ProgressBar, Row,
   Segmented, Select, T, Tabs, Toggle, Touch, useConfirm, useToast,
 } from '../../components/ui';
 import type { Tone } from '../../components/ui';
@@ -21,6 +21,7 @@ import { ShareCredentialsDialog, PasswordField, generatePassword, passwordOk, ty
 import { TrackBars } from '../../components/charts';
 import { usePortfolio, usePropertyStats } from '../../lib/stats';
 import { downloadCSV, printPage } from '../../lib/export';
+import { fillAnnouncement } from '../../lib/announcements';
 import type { Announcement, AppNotification, DocFile, Priority, Role, User } from '../../types';
 import { MONTHS, addMonths, daysUntil, feedStamp, fmtDate, fmtShort, fmtStamp, fmtTime, isToday, naira, parseDate, pct, timeAgo } from '../../utils';
 
@@ -41,12 +42,9 @@ export function CommunicationsScreen() {
   const [propertyId, setPropertyId] = useState(initialTenant?.propertyId ?? scope.properties[0]?.id ?? '');
   const [blockId, setBlockId] = useState('all');
   const [tenantIds, setTenantIds] = useState<string[]>(initialTenant ? [initialTenant.id] : []);
-  const [channels, setChannels] = useState<Announcement['channels']>(['In-app', 'SMS']);
   const tpl = state.announcements.find((a) => a.id === 'tpl-1');
   const [subject, setSubject] = useState(initialTenant ? '' : 'Scheduled water supply interruption, Thursday');
   const [message, setMessage] = useState(initialTenant ? `Dear {first_name},\n\n` : tpl?.message ?? '');
-  const [attach, setAttach] = useState<string | null>(initialTenant ? null : 'Water-schedule-Sep.pdf');
-  const [later, setLater] = useState(false);
 
   const recipients = useMemo(() => {
     const active = scope.tenants.filter((t) => t.status === 'active');
@@ -57,20 +55,25 @@ export function CommunicationsScreen() {
     return active.filter((t) => tenantIds.includes(t.id));
   }, [audience, propertyId, blockId, tenantIds, scope.tenants, state.payments, lookup]);
   const vacantSkipped = audience === 'property' ? state.units.filter((u) => u.propertyId === propertyId && u.status !== 'occupied' && (blockId === 'all' || u.blockId === blockId)).length : 0;
-  const sms = channels.includes('SMS');
-  const smsParts = Math.max(1, Math.ceil(message.length / 160));
-  const preview = message.replace('{first_name}', recipients[0]?.name.split(' ')[0] ?? 'Aisha').replace('{flat}', lookup.unit(recipients[0]?.unitId)?.code ?? 'B7').replace('{property}', lookup.property(recipients[0]?.propertyId ?? propertyId)?.name ?? '');
+  const preview = fillAnnouncement(message, {
+    first_name: recipients[0]?.name.split(' ')[0] ?? 'Aisha',
+    flat: lookup.unit(recipients[0]?.unitId)?.code ?? 'B7',
+    property: lookup.property(recipients[0]?.propertyId ?? propertyId)?.name ?? '',
+  });
   const sent = state.announcements.filter((a) => a.status === 'sent');
   const scheduled = state.announcements.filter((a) => a.status === 'scheduled');
   const templates = state.announcements.filter((a) => a.status === 'template');
-  const toggleCh = (c: Announcement['channels'][number]) => setChannels(channels.includes(c) ? channels.filter((x) => x !== c) : [...channels, c]);
   const audienceLabel = audience === 'all' ? 'All tenants' : audience === 'overdue' ? 'Overdue tenants' : audience === 'selected' ? `${recipients.length} selected tenants` : `${lookup.property(propertyId)?.name}${blockId !== 'all' ? ` · ${lookup.block(blockId)?.name}` : ''}`;
 
   const send = (status: Announcement['status']) => {
     if (!subject.trim() || !message.trim()) { toast('Add a subject and message first', 'danger'); return; }
-    if (status !== 'template' && (!recipients.length || !channels.length)) { toast('Choose at least one recipient and channel', 'danger'); return; }
-    sendAnnouncement({ subject: subject.trim(), message, audience: status === 'template' ? 'Template' : audienceLabel, propertyId: audience === 'property' ? propertyId : undefined, channels, recipients: recipients.length, status, scheduledFor: status === 'scheduled' ? new Date(Date.now() + 86400000).toISOString() : undefined });
-    toast(status === 'template' ? 'Saved as template' : status === 'scheduled' ? `Scheduled for ${recipients.length} tenants tomorrow` : `Sent to ${recipients.length} tenants`);
+    if (status !== 'template' && !recipients.length) { toast('Choose at least one tenant to send to', 'danger'); return; }
+    const isTemplate = status === 'template';
+    sendAnnouncement(
+      { subject: subject.trim(), message, audience: isTemplate ? 'Template' : audienceLabel, propertyId: !isTemplate && audience === 'property' ? propertyId : undefined, channels: ['In-app'], recipients: isTemplate ? 0 : recipients.length, status },
+      isTemplate ? [] : recipients.map((t) => t.id),
+    );
+    toast(isTemplate ? 'Saved as template' : `Sent to ${recipients.length} tenant${recipients.length === 1 ? '' : 's'}`);
     if (status === 'sent') setTab('sent');
   };
 
@@ -81,7 +84,7 @@ export function CommunicationsScreen() {
         { key: 'a', title: 'Audience', flex: 1.2, min: 150, render: (a) => <T size={12.5} color={colors.textSoft}>{a.audience}</T> },
         { key: 'c', title: 'Channels', min: 150, render: (a) => <Row gap={4} wrap>{a.channels.map((c) => <Badge key={c} label={c} size="sm" tone="neutral" />)}</Row> },
         { key: 'd', title: 'Date', min: 110, render: (a) => <T size={12.5} color={colors.textSoft}>{a.status === 'template' ? '—' : fmtStamp(a.sentAt)}</T> },
-        { key: 'r', title: 'Reach', min: 120, render: (a) => a.status === 'sent' ? <T size={12.5}>{a.recipients} sent · <T size={12.5} weight="semibold" color={colors.success}>{a.readPct}% read</T></T> : a.status === 'scheduled' ? <Badge label={`${a.recipients} scheduled`} tone="info" /> : <Button title="Use" size="sm" variant="secondary" onPress={() => { setSubject(a.subject); setMessage(a.message); setChannels(a.channels); setTab('new'); }} /> },
+        { key: 'r', title: 'Reach', min: 120, render: (a) => a.status === 'sent' ? <T size={12.5}>{a.recipients} sent</T> : a.status === 'scheduled' ? <Badge label="Not sent" tone="warning" /> : <Button title="Use" size="sm" variant="secondary" onPress={() => { setSubject(a.subject); setMessage(a.message); setTab('new'); }} /> },
       ]} />
     </Card>
   );
@@ -89,7 +92,7 @@ export function CommunicationsScreen() {
   return (
     <Page>
       <PageHeader crumbs={[{ label: 'Messages', to: 'messages' }, { label: 'Announcements' }]} title="Announcements"
-        actions={<Segmented value={tab} onChange={setTab} options={[{ value: 'new', label: 'New announcement' }, { value: 'sent', label: `Sent (${sent.length})` }, { value: 'scheduled', label: `Scheduled (${scheduled.length})` }, { value: 'templates', label: 'Templates' }]} />} />
+        actions={<Segmented value={tab} onChange={setTab} options={[{ value: 'new', label: 'New announcement' }, { value: 'sent', label: `Sent (${sent.length})` }, ...(scheduled.length ? [{ value: 'scheduled', label: `Scheduled (${scheduled.length})` }] : []), { value: 'templates', label: 'Templates' }]} />} />
       {tab === 'sent' ? history(sent) : tab === 'scheduled' ? history(scheduled) : tab === 'templates' ? history(templates) : (
         <View style={{ flexDirection: bp === 'desktop' ? 'row' : 'column', gap: 16, alignItems: 'flex-start' }}>
           <Card style={{ flex: 1, width: '100%' }}>
@@ -109,34 +112,26 @@ export function CommunicationsScreen() {
             ) : null}
             {audience === 'selected' && tenantIds.length ? <Row wrap gap={6} style={{ marginTop: 8 }}>{tenantIds.map((id) => <Chip key={id} label={lookup.tenant(id)?.name ?? ''} active icon={X} onPress={() => setTenantIds(tenantIds.filter((x) => x !== id))} />)}</Row> : null}
             <T size={11.5} color={colors.subtext} style={{ marginTop: 8 }}>{recipients.length} tenants will receive this.{vacantSkipped ? ` ${vacantSkipped} flats are vacant or under maintenance.` : ''}</T>
-            <T size={12.5} weight="semibold" color={colors.textSoft} style={{ marginTop: 16, marginBottom: 8 }}>Channels</T>
-            <Row gap={16} wrap>{(['In-app', 'Email', 'SMS', 'WhatsApp'] as const).map((c) => <Checkbox key={c} checked={channels.includes(c)} onChange={() => toggleCh(c)} label={c} />)}</Row>
+            <T size={12.5} weight="semibold" color={colors.textSoft} style={{ marginTop: 16, marginBottom: 4 }}>How it’s delivered</T>
+            <T size={11.5} color={colors.subtext} style={{ lineHeight: 17 }}>In each tenant’s notifications in the app, and as a phone notification if they have the app installed. Email, SMS and WhatsApp aren’t connected yet.</T>
             <Input fieldStyle={{ marginTop: 16 }} label="Subject" value={subject} onChangeText={setSubject} placeholder="e.g. Estate sanitation this Saturday" />
             <Input fieldStyle={{ marginTop: 14 }} label="Message" value={message} onChangeText={setMessage} multiline style={{ minHeight: 150 }} />
             <Row justify="space-between" style={{ marginTop: 6 }} wrap>
               <T size={11.5} color={colors.subtext}>Insert: <T size={11.5} weight="semibold" color={colors.primary} onPress={() => setMessage(message + '{first_name}')}>{'{first_name}'}</T>  <T size={11.5} weight="semibold" color={colors.primary} onPress={() => setMessage(message + '{flat}')}>{'{flat}'}</T>  <T size={11.5} weight="semibold" color={colors.primary} onPress={() => setMessage(message + '{property}')}>{'{property}'}</T></T>
-              {sms ? <T size={11.5} color={colors.subtext}>SMS: {smsParts} message{smsParts > 1 ? 's' : ''} ({message.length} characters)</T> : null}
             </Row>
-            {attach ? (
-              <Row gap={10} style={{ marginTop: 14, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: 10 }}>
-                <FileIcon kind="pdf" /><View style={{ flex: 1 }}><T size={12.5} weight="semibold">{attach}</T><T size={11} color={colors.subtext}>148 KB</T></View>
-                <Touch onPress={() => setAttach(null)}><X size={15} color={colors.subtext} /></Touch>
-              </Row>
-            ) : <Button title="Attach file" icon={Paperclip} size="sm" variant="ghost" style={{ alignSelf: 'flex-start', marginTop: 10 }} onPress={() => setAttach('Notice.pdf')} />}
-            <Row justify="space-between" style={{ marginTop: 18 }} wrap gap={10}>
-              <Checkbox checked={later} onChange={setLater} label="Schedule for later" />
+            <Row justify="flex-end" style={{ marginTop: 18 }} wrap gap={10}>
               <Row gap={8}>
                 <Button title="Save as template" variant="secondary" onPress={() => send('template')} />
-                <Button title={later ? `Schedule for ${recipients.length} tenants` : `Send to ${recipients.length} tenants`} icon={Send} onPress={() => send(later ? 'scheduled' : 'sent')} />
+                <Button title={`Send to ${recipients.length} tenant${recipients.length === 1 ? '' : 's'}`} icon={Send} onPress={() => send('sent')} />
               </Row>
             </Row>
           </Card>
           <View style={{ width: bp === 'desktop' ? 330 : '100%', gap: 16 }}>
             <Card>
-              <CardHeader title={sms ? 'SMS preview' : 'Preview'} />
+              <CardHeader title="Preview" />
               <View style={{ backgroundColor: colors.cardAlt, borderRadius: radius.lg, padding: 14, borderWidth: 1, borderColor: colors.border }}>
                 <View style={{ backgroundColor: colors.card, borderRadius: radius.md, padding: 12, borderWidth: 1, borderColor: colors.border }}>
-                  <T size={12.5} color={colors.textSoft} style={{ lineHeight: 19 }}>{preview.replace(/\n+/g, ' ').slice(0, sms ? 320 : 600) || 'Your message preview appears here.'}</T>
+                  <T size={12.5} color={colors.textSoft} style={{ lineHeight: 19 }}>{preview.replace(/\n+/g, ' ').slice(0, 600) || 'Your message preview appears here.'}</T>
                 </View>
               </View>
             </Card>
@@ -146,7 +141,7 @@ export function CommunicationsScreen() {
                 {sent.slice(0, 3).map((a) => (
                   <View key={a.id}>
                     <Row justify="space-between"><T size={12.5} weight="semibold" style={{ flex: 1 }} numberOfLines={1}>{a.subject}</T><T size={11.5} color={colors.subtext}>{fmtShort(a.sentAt)}</T></Row>
-                    <T size={11.5} color={colors.subtext}>{a.audience} · {a.recipients} sent · {a.readPct}% read</T>
+                    <T size={11.5} color={colors.subtext}>{a.audience} · {a.recipients} sent</T>
                   </View>
                 ))}
               </View>

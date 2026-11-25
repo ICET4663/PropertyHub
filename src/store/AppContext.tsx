@@ -12,6 +12,7 @@ import { TRANSITION_TO, type Transition } from '../lib/workflow';
 import { kindOf, removeFiles, uploadFile, type PickedFile } from '../lib/files';
 import { cacheable, clearCache, isNetworkError, readCache, saveCache } from '../lib/cache';
 import { unregisterPush } from '../lib/push';
+import { fillAnnouncement } from '../lib/announcements';
 import { addDays, addMonths, fmtDate, leaseStatus, naira, toISODate, todayISO, uid } from '../utils';
 
 export type AuthResult = { ok: true } | { ok: false; error: string };
@@ -121,7 +122,8 @@ interface Store {
   // vendors, comms, docs
   addVendor: (v: Omit<Vendor, 'id' | 'completed' | 'avgDays' | 'rating' | 'ratingCount' | 'spendThisMonth'>) => void;
   setVendorStatus: (id: string, status: Vendor['status']) => void;
-  sendAnnouncement: (a: Omit<Announcement, 'id' | 'sentAt' | 'readPct' | 'by'>) => void;
+  /** Sends to exactly the tenants in `tenantIds` (the form's recipient list); templates take an empty list. */
+  sendAnnouncement: (a: Omit<Announcement, 'id' | 'sentAt' | 'readPct' | 'by'>, tenantIds: string[]) => void;
   /** Uploads the file, then records it. Throws with a readable message if either step fails. */
   addDocument: (d: NewDocument, file: PickedFile) => Promise<DocFile>;
   markNotificationRead: (id: string) => void;
@@ -889,14 +891,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     // ---------------- vendors, comms, docs ----------------
     addVendor: (v) => mutate((s) => ({ ...s, vendors: [...s.vendors, { ...v, id: uid('ven'), completed: 0, avgDays: 0, rating: 0, ratingCount: 0, spendThisMonth: 0 }] }), { action: 'Added vendor', record: v.name, area: 'Maintenance' }),
     setVendorStatus: (id, status) => mutate((s) => ({ ...s, vendors: s.vendors.map((v) => (v.id === id ? { ...v, status } : v)) }), { action: status === 'paused' ? 'Paused vendor' : 'Reactivated vendor', record: stateRef.current.vendors.find((v) => v.id === id)?.name ?? '', area: 'Maintenance' }),
-    sendAnnouncement: (a) => mutate((s) => {
+    sendAnnouncement: (a, tenantIds) => mutate((s) => {
       const who = s.users.find((u) => u.id === s.sessionUserId)?.name ?? 'System';
       const ann: Announcement = { ...a, id: uid('ann'), sentAt: a.scheduledFor ?? new Date().toISOString(), readPct: 0, by: who };
       if (a.status !== 'sent') return { ...s, announcements: [ann, ...s.announcements] };
-      const targets = s.tenants.filter((t) => t.status === 'active' && (!a.propertyId || t.propertyId === a.propertyId));
-      const notifs: AppNotification[] = targets.map((t) => ({ id: uid('n'), audience: t.id, category: 'Announcement', title: `${a.subject}.`, body: a.message.replace('{first_name}', t.name.split(' ')[0]).replace('{property}', s.properties.find((p) => p.id === t.propertyId)?.name ?? '').split('\n').filter(Boolean).slice(0, 2).join(' '), meta: `Announcement · ${s.properties.find((p) => p.id === t.propertyId)?.name}`, at: new Date().toISOString(), read: false, tone: 'purple' }));
-      return { ...s, announcements: [ann, ...s.announcements], notifications: [...notifs, ...s.notifications] };
-    }, { action: a.status === 'scheduled' ? 'Scheduled announcement' : a.status === 'template' ? 'Saved announcement template' : 'Sent announcement', record: a.subject, area: 'Communications' }),
+      const wanted = new Set(tenantIds);
+      const targets = s.tenants.filter((t) => wanted.has(t.id) && t.status === 'active');
+      const notifs: AppNotification[] = targets.map((t) => {
+        const property = s.properties.find((p) => p.id === t.propertyId)?.name ?? '';
+        const body = fillAnnouncement(a.message, {
+          first_name: t.name.split(' ')[0],
+          flat: s.units.find((u) => u.id === t.unitId)?.code ?? '',
+          property,
+        });
+        return { id: uid('n'), audience: t.id, category: 'Announcement', title: a.subject, body, meta: property ? `Announcement · ${property}` : 'Announcement', at: new Date().toISOString(), read: false, tone: 'purple' };
+      });
+      return { ...s, announcements: [{ ...ann, recipients: targets.length }, ...s.announcements], notifications: [...notifs, ...s.notifications] };
+    }, { action: a.status === 'template' ? 'Saved announcement template' : 'Sent announcement', record: a.subject, area: 'Communications' }),
     addDocument,
     markNotificationRead: (id) => mutate((s) => ({ ...s, notifications: s.notifications.map((n) => (n.id === id && !n.read ? { ...n, read: true } : n)) })),
     markAllNotificationsRead: (audience) => mutate((s) => ({ ...s, notifications: s.notifications.map((n) => (n.audience === audience && !n.read ? { ...n, read: true } : n)) })),
