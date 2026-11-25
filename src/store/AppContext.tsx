@@ -40,7 +40,7 @@ export interface OnboardingFiles { idFront?: PickedFile; idBack?: PickedFile; ph
 
 export type NewDocument = Pick<DocFile, 'folder' | 'linkedTo' | 'tenantId' | 'propertyId' | 'expires'> & { name?: string }
 
-export interface RenewInput { start: string; end: string; rent: number; serviceCharge: number; notifyTenant: boolean; scheduleReminders: boolean }
+export interface RenewInput { start: string; end: string; rent: number; serviceCharge: number; notifyTenant: boolean }
 
 export interface CreateUserInput { name: string; email: string; phone?: string; password: string; role: Role; access: string; propertyIds?: string[]; tenantId?: string }
 /** `needsConfirmation`: the server function isn't deployed, so the account was made by public sign-up and must confirm its email first. */
@@ -764,11 +764,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (!old) return s;
         const t = s.tenants.find((x) => x.id === old.tenantId);
         const months = Math.max(1, Math.round((new Date(input.end).getTime() - new Date(input.start).getTime()) / (30.4 * 86400000)));
-        const endD = new Date(input.end + 'T00:00:00');
-        const reminders = input.scheduleReminders
-          ? [90, 60, 30].map((d) => ({ label: `${d}-day renewal reminder`, channels: d === 30 ? 'Email · SMS' : 'Email', date: toISODate(addDays(endD, -d)), status: 'Scheduled' as const }))
-          : [];
-        const fresh: Lease = { ...old, id: newId, start: input.start, end: input.end, rent: input.rent, serviceCharge: input.serviceCharge, termMonths: months, renewedFrom: old.id, renewedTo: undefined, tenantIntent: undefined, agreement: `${newId}-renewal.pdf`, signed: false, reminders, createdBy: s.users.find((u) => u.id === s.sessionUserId)?.name ?? 'System' };
+        // Lease-ending reminders are sent by the server's daily job (60, 30 and 7 days out), not stored here.
+        const fresh: Lease = { ...old, id: newId, start: input.start, end: input.end, rent: input.rent, serviceCharge: input.serviceCharge, termMonths: months, renewedFrom: old.id, renewedTo: undefined, tenantIntent: undefined, agreement: `${newId}-renewal.pdf`, signed: false, reminders: [], createdBy: s.users.find((u) => u.id === s.sessionUserId)?.name ?? 'System' };
         let next: AppState = { ...s, leases: [fresh, ...s.leases.map((l) => (l.id === old.id ? { ...l, renewedTo: newId } : l))] };
         if (input.notifyTenant && t) next = notify(next, { audience: t.id, category: 'Leases', title: 'Your lease has been renewed.', body: `New lease ${newId} runs ${fmtDate(input.start)} – ${fmtDate(input.end)} at ${naira(input.rent)} a year.`, meta: 'Lease', tone: 'success', link: { name: 'myLease' } });
         return next;
@@ -793,7 +790,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           if (!l) return;
           next = {
             ...next,
-            leases: next.leases.map((x) => (x.id === id ? { ...x, reminders: [{ label: 'Manual renewal reminder', channels: 'Email · SMS', date: todayISO(), status: 'Delivered' as const }, ...x.reminders] } : x)),
+            leases: next.leases.map((x) => (x.id === id ? { ...x, reminders: [{ label: 'Manual renewal reminder', channels: 'In-app · Push', date: todayISO(), status: 'Delivered' as const }, ...x.reminders] } : x)),
           };
           next = notify(next, { audience: l.tenantId, category: 'Leases', title: 'Your lease is ending soon.', body: `Your lease ends on ${fmtDate(l.end)}. Let us know if you plan to renew or move out.`, meta: 'Lease', tone: 'warning', link: { name: 'myLease' } });
         });
