@@ -457,7 +457,6 @@ function AssignVendorDialog({ open, onClose, request }: { open: boolean; onClose
   const [date, setDate] = useState(toISODate(new Date()));
   const [win, setWin] = useState('2pm – 5pm');
   const [note, setNote] = useState('');
-  const [smsVendor, setSmsVendor] = useState(true);
   const [tellTenant, setTellTenant] = useState(true);
   const p = lookup.property(request.propertyId);
   const u = lookup.unit(request.unitId);
@@ -531,8 +530,13 @@ function AssignVendorDialog({ open, onClose, request }: { open: boolean; onClose
           <Select fieldStyle={{ flex: 1 }} label="Time window" value={win} onChange={setWin} options={['9am – 12pm', '12pm – 3pm', '2pm – 5pm', 'After 5pm'].map((w) => ({ value: w, label: w }))} />
         </Row>
         <Input label="Note to vendor" value={note} onChangeText={setNote} multiline />
-        <Checkbox checked={smsVendor} onChange={setSmsVendor} label="Send job details to vendor by SMS and email" />
-        <Checkbox checked={tellTenant} onChange={setTellTenant} label="Tell the tenant who is coming and when" />
+        {sel ? (
+          <Row gap={10}>
+            <T size={11.5} color={colors.subtext} style={{ flex: 1, lineHeight: 17 }}>The app doesn’t message vendors. Call {sel.contact || sel.name}{sel.phone ? ` on ${sel.phone}` : ''} with the job details and visit time.</T>
+            <CallButton phone={sel.phone} name={sel.name} compact />
+          </Row>
+        ) : null}
+        <Checkbox checked={tellTenant} onChange={setTellTenant} label="Tell the tenant in the app who is coming and when" />
         {error ? <Notice tone="danger">{error}</Notice> : null}
       </View>
     </Dialog>

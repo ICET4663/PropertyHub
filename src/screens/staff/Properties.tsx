@@ -564,8 +564,8 @@ export function AddPropertyScreen() {
       <PageHeader
         crumbs={[{ label: 'Properties', to: 'properties' }, { label: 'Add property' }]}
         title="Add a property"
-        subtitle="Fields marked * are required. You can save a draft and finish later."
-        actions={<><Button title="Cancel" variant="ghost" onPress={() => back('properties')} /><Button title="Save draft" variant="secondary" onPress={() => toast('Draft saved')} /><Button title="Create property" icon={Check} onPress={create} /></>}
+        subtitle="Fields marked * are required."
+        actions={<><Button title="Cancel" variant="ghost" onPress={() => back('properties')} /><Button title="Create property" icon={Check} onPress={create} /></>}
       />
       <View style={{ flexDirection: bp === 'mobile' ? 'column' : 'row', gap: 18, alignItems: 'flex-start' }}>
         {bp !== 'mobile' ? (

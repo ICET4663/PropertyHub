@@ -219,7 +219,8 @@ export function LeaseDetailScreen({ id }: { id: string }) {
                   <T size={12} color={colors.subtext}>{fmtDate(r.date)}</T>
                 </Row>
               ))}
-              {!l.reminders.length ? <T size={12.5} color={colors.subtext}>{d > 90 ? `The first reminder goes out on ${fmtDate(toISODate(addDays(endD, -90)))}.` : 'No reminders sent yet.'}</T> : null}
+              {!l.reminders.length ? <T size={12.5} color={colors.subtext}>No reminders sent from here yet.</T> : null}
+              <T size={11.5} color={colors.subtext} style={{ lineHeight: 17 }}>{d > 60 ? `Automatic reminders go out 60, 30 and 7 days before the end date, starting ${fmtDate(toISODate(addDays(endD, -60)))}.` : 'Automatic reminders also go out 60, 30 and 7 days before the end date.'} They aren’t listed here.</T>
             </View>
           </Card>
         </View>
@@ -288,7 +289,6 @@ export function RenewLeaseScreen({ id }: { id: string }) {
   const [end, setEnd] = useState(() => (l ? toISODate(addMonths(new Date(l.end + 'T00:00:00'), 12)) : ''));
   const [increase, setIncrease] = useState('5');
   const [notify, setNotify] = useState(true);
-  const [schedule, setSchedule] = useState(true);
   const [notes, setNotes] = useState(() => (l?.tenantIntent === 'renew' ? `Tenant confirmed intent to renew. Rent reviewed in line with the ${new Date().getFullYear()} estate-wide adjustment. No outstanding maintenance on the unit.` : ''));
   const [step, setStep] = useState(5);
   if (!l) return <Page><Card><EmptyState icon={FileText} title="Lease not found" /></Card></Page>;
@@ -305,7 +305,7 @@ export function RenewLeaseScreen({ id }: { id: string }) {
 
   const confirmRenewal = () => {
     if (end <= start) { toast('The end date must be after the start date', 'danger'); setStep(3); return; }
-    renewLease(l.id, { start, end, rent: newRent, serviceCharge: l.serviceCharge, notifyTenant: notify, scheduleReminders: schedule }).then((newId) => {
+    renewLease(l.id, { start, end, rent: newRent, serviceCharge: l.serviceCharge, notifyTenant: notify }).then((newId) => {
       toast(notify ? `${newId} created — ${t.name.split(' ')[0]} has been notified` : `${newId} created`);
       navigate('lease', { id: newId });
     }, (e: unknown) => toast(`Couldn’t renew the lease: ${e instanceof Error ? e.message : e}`, 'danger'));
@@ -323,7 +323,6 @@ export function RenewLeaseScreen({ id }: { id: string }) {
       <StickyFooter>
         <Button title="Previous" variant="secondary" onPress={() => (step > 1 ? setStep(step - 1) : back('leases'))} />
         <View style={{ flex: 1 }} />
-        <Button title="Save draft" variant="ghost" onPress={() => toast('Renewal draft saved')} />
         {step < 5 ? <Button title="Next" onPress={() => setStep(step + 1)} /> : <Button title="Confirm renewal" icon={Check} onPress={confirmRenewal} />}
       </StickyFooter>
     }>
@@ -393,8 +392,8 @@ export function RenewLeaseScreen({ id }: { id: string }) {
           <CardHeader title="Renewal notes" />
           <Input value={notes} onChangeText={setNotes} multiline placeholder="Add context for the audit trail" />
           <View style={{ gap: 10, marginTop: 14 }}>
-            <Checkbox checked={notify} onChange={setNotify} label="Notify tenant by email and SMS once confirmed" />
-            <Checkbox checked={schedule} onChange={setSchedule} label="Schedule reminders at 90, 60 and 30 days before the new end date" />
+            <Checkbox checked={notify} onChange={setNotify} label="Tell the tenant in the app once confirmed" />
+            <T size={11.5} color={colors.subtext} style={{ lineHeight: 17 }}>The tenant is reminded automatically 60, 30 and 7 days before the new end date.</T>
           </View>
         </Card>
         <Card>

@@ -10,7 +10,7 @@ import { useLookup, useStore } from '../../store/AppContext';
 import { useRouter } from '../../nav/router';
 import { LiveTag, Page, PageHeader } from '../../components/shell';
 import {
-  Avatar, Badge, Button, CallButton, Card, CardHeader, Checkbox, EmptyState, Grid, IconTile, Input, KV, Link, Notice, ProgressBar, Row, Select, T, Tabs, Toggle, Touch, useToast, Divider,
+  Avatar, Badge, Button, CallButton, Card, CardHeader, Checkbox, EmptyState, Grid, IconTile, Input, KV, Link, Notice, ProgressBar, Row, Select, T, Tabs, Touch, useToast, Divider,
 } from '../../components/ui';
 import { AccountSecurityCard } from '../../components/account';
 import { PropertyThumb } from '../../components/art';
@@ -512,13 +512,12 @@ export function TenantNotificationsScreen() {
           <NotificationList items={rows} onOpen={(n) => { markNotificationRead(n.id); if (n.link) navigate(n.link.name, n.link.params); }} />
         </Card>
         <Card style={{ width: bp === 'desktop' ? 320 : '100%' }}>
-          <CardHeader title="How we reach you" subtitle="Emergencies always come by SMS and call." />
+          <CardHeader title="How we reach you" subtitle="Everything comes here, and as a phone notification if you allow them. In an emergency, call the management office." />
           <View style={{ gap: 12 }}>
-            <Row justify="space-between"><T size={13} weight="semibold">Request updates</T><Row gap={4}><Badge label="App" size="sm" />{t.prefs.smsUpdates ? <Badge label="SMS" size="sm" /> : null}</Row></Row>
-            <Row justify="space-between"><T size={13} weight="semibold">Announcements</T><Row gap={4}><Badge label="App" size="sm" />{t.prefs.emailAnnouncements ? <Badge label="Email" size="sm" /> : null}</Row></Row>
-            <Row justify="space-between"><T size={13} weight="semibold">Lease and rent</T><Row gap={4}><Badge label="Email" size="sm" /><Badge label="SMS" size="sm" /></Row></Row>
+            <Row justify="space-between"><T size={13} weight="semibold">Request updates</T><Row gap={4}><Badge label="App" size="sm" /><Badge label="Phone" size="sm" /></Row></Row>
+            <Row justify="space-between"><T size={13} weight="semibold">Announcements</T><Row gap={4}><Badge label="App" size="sm" /><Badge label="Phone" size="sm" /></Row></Row>
+            <Row justify="space-between"><T size={13} weight="semibold">Lease and rent</T><Row gap={4}><Badge label="App" size="sm" /><Badge label="Phone" size="sm" /></Row></Row>
           </View>
-          <Link size={12.5} onPress={() => navigate('profile')}>Change preferences</Link>
         </Card>
       </View>
 
@@ -556,7 +555,6 @@ export function TenantProfileSelfScreen() {
           <T size={16} weight="semibold" style={{ marginTop: 12 }}>{t.name}</T>
           <T size={12} color={colors.subtext}>Tenant since {fmtDate(t.joinedAt).split(' ').slice(1).join(' ')} · {t.code}</T>
           <Badge label={t.identification.verified ? 'Verified' : 'Pending verification'} tone={t.identification.verified ? 'success' : 'warning'} dot style={{ alignSelf: 'center', marginTop: 8 }} />
-          <Button title="Change photo" size="sm" variant="secondary" style={{ marginTop: 12 }} onPress={() => toast('Photo updated')} />
           <Divider style={{ alignSelf: 'stretch', marginVertical: 16 }} />
           <View style={{ alignSelf: 'stretch', gap: 8 }}>
             <Row justify="space-between"><T size={12.5} color={colors.subtext}>Home</T><T size={12.5} weight="semibold">{prop ? `${prop.short}, ${unit?.code}` : '—'}</T></Row>
@@ -585,9 +583,7 @@ export function TenantProfileSelfScreen() {
           <Card>
             <CardHeader title="Notifications" />
             <View style={{ gap: 14 }}>
-              <Row justify="space-between" gap={12}><View style={{ flex: 1 }}><T size={13} weight="semibold">Updates on my requests by SMS</T><T size={11.5} color={colors.subtext}>When a repairer is booked or the job is done</T></View><Toggle value={f.smsUpdates} onChange={(v) => setF({ ...f, smsUpdates: v })} /></Row>
-              <Row justify="space-between" gap={12}><View style={{ flex: 1 }}><T size={13} weight="semibold">Announcements by email</T><T size={11.5} color={colors.subtext}>Estate news, water and power schedules</T></View><Toggle value={f.emailAnnouncements} onChange={(v) => setF({ ...f, emailAnnouncements: v })} /></Row>
-              <Row justify="space-between" gap={12}><View style={{ flex: 1 }}><T size={13} weight="semibold">WhatsApp messages</T><T size={11.5} color={colors.subtext}>Get everything on WhatsApp as well</T></View><Toggle value={f.whatsappPref} onChange={(v) => setF({ ...f, whatsappPref: v })} /></Row>
+              <T size={12.5} color={colors.subtext} style={{ lineHeight: 19 }}>Request updates, announcements and rent and lease reminders arrive in the app, and as phone notifications if you allow them. To stop phone notifications, turn them off for PropertyHub in your phone’s settings. PropertyHub doesn’t send SMS, email or WhatsApp messages yet.</T>
             </View>
           </Card>
           <AccountSecurityCard />

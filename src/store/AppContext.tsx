@@ -12,6 +12,7 @@ import { TRANSITION_TO, type Transition } from '../lib/workflow';
 import { kindOf, removeFiles, uploadFile, type PickedFile } from '../lib/files';
 import { cacheable, clearCache, isNetworkError, readCache, saveCache } from '../lib/cache';
 import { unregisterPush } from '../lib/push';
+import { fillAnnouncement } from '../lib/announcements';
 import { addDays, addMonths, fmtDate, leaseStatus, naira, toISODate, todayISO, uid } from '../utils';
 
 export type AuthResult = { ok: true } | { ok: false; error: string };
@@ -39,7 +40,7 @@ export interface OnboardingFiles { idFront?: PickedFile; idBack?: PickedFile; ph
 
 export type NewDocument = Pick<DocFile, 'folder' | 'linkedTo' | 'tenantId' | 'propertyId' | 'expires'> & { name?: string }
 
-export interface RenewInput { start: string; end: string; rent: number; serviceCharge: number; notifyTenant: boolean; scheduleReminders: boolean }
+export interface RenewInput { start: string; end: string; rent: number; serviceCharge: number; notifyTenant: boolean }
 
 export interface CreateUserInput { name: string; email: string; phone?: string; password: string; role: Role; access: string; propertyIds?: string[]; tenantId?: string }
 /** `needsConfirmation`: the server function isn't deployed, so the account was made by public sign-up and must confirm its email first. */
@@ -95,6 +96,8 @@ interface Store {
   requestNewId: (tenantId: string, reason: string) => void;
   updateTenant: (id: string, patch: Partial<Tenant>) => void;
   deactivateTenant: (id: string) => void;
+  /** Deletes a tenant's login. With endTenancy (tenant leaving early) the server first ends the lease and vacates the unit. */
+  deleteTenantAccount: (id: string, opts?: { endTenancy?: boolean }) => Promise<void>;
   moveTenant: (id: string, unitId: string) => void;
   // leases
   renewLease: (leaseId: string, input: RenewInput) => Promise<string>;
@@ -119,7 +122,8 @@ interface Store {
   // vendors, comms, docs
   addVendor: (v: Omit<Vendor, 'id' | 'completed' | 'avgDays' | 'rating' | 'ratingCount' | 'spendThisMonth'>) => void;
   setVendorStatus: (id: string, status: Vendor['status']) => void;
-  sendAnnouncement: (a: Omit<Announcement, 'id' | 'sentAt' | 'readPct' | 'by'>) => void;
+  /** Sends to exactly the tenants in `tenantIds` (the form's recipient list); templates take an empty list. */
+  sendAnnouncement: (a: Omit<Announcement, 'id' | 'sentAt' | 'readPct' | 'by'>, tenantIds: string[]) => void;
   /** Uploads the file, then records it. Throws with a readable message if either step fails. */
   addDocument: (d: NewDocument, file: PickedFile) => Promise<DocFile>;
   markNotificationRead: (id: string) => void;
@@ -550,6 +554,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       return { ok: true };
     },
 
+    deleteTenantAccount: async (id, opts) => {
+      await writes.current;
+      await rpc('delete_tenant_account', { p_tenant_id: id, p_end_tenancy: !!opts?.endTenancy });
+      const s = stateRef.current;
+      const t = s.tenants.find((x) => x.id === id);
+      const ending = !!opts?.endTenancy && !!t && (t.status === 'active' || t.status === 'pending');
+      setNow({
+        ...s,
+        users: s.users.filter((u) => u.tenantId !== id || u.role !== 'tenant'),
+        ...(ending ? {
+          tenants: s.tenants.map((x) => (x.id === id ? { ...x, status: 'former' as const, unitId: undefined } : x)),
+          leases: s.leases.map((l) => (l.tenantId === id && !l.terminated ? { ...l, terminated: true } : l)),
+          units: s.units.map((u) => (u.id === t.unitId ? { ...u, status: 'vacant' as const, vacantSince: todayISO(), vacantNote: 'Listed' as const } : u)),
+        } : {}),
+      });
+    },
+
     // ---------------- global ----------------
     setLocationFilter: (id) => setNow({ ...stateRef.current, locationFilter: id }),
     refresh: async () => {
@@ -743,11 +764,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (!old) return s;
         const t = s.tenants.find((x) => x.id === old.tenantId);
         const months = Math.max(1, Math.round((new Date(input.end).getTime() - new Date(input.start).getTime()) / (30.4 * 86400000)));
-        const endD = new Date(input.end + 'T00:00:00');
-        const reminders = input.scheduleReminders
-          ? [90, 60, 30].map((d) => ({ label: `${d}-day renewal reminder`, channels: d === 30 ? 'Email · SMS' : 'Email', date: toISODate(addDays(endD, -d)), status: 'Scheduled' as const }))
-          : [];
-        const fresh: Lease = { ...old, id: newId, start: input.start, end: input.end, rent: input.rent, serviceCharge: input.serviceCharge, termMonths: months, renewedFrom: old.id, renewedTo: undefined, tenantIntent: undefined, agreement: `${newId}-renewal.pdf`, signed: false, reminders, createdBy: s.users.find((u) => u.id === s.sessionUserId)?.name ?? 'System' };
+        // Lease-ending reminders are sent by the server's daily job (60, 30 and 7 days out), not stored here.
+        const fresh: Lease = { ...old, id: newId, start: input.start, end: input.end, rent: input.rent, serviceCharge: input.serviceCharge, termMonths: months, renewedFrom: old.id, renewedTo: undefined, tenantIntent: undefined, agreement: `${newId}-renewal.pdf`, signed: false, reminders: [], createdBy: s.users.find((u) => u.id === s.sessionUserId)?.name ?? 'System' };
         let next: AppState = { ...s, leases: [fresh, ...s.leases.map((l) => (l.id === old.id ? { ...l, renewedTo: newId } : l))] };
         if (input.notifyTenant && t) next = notify(next, { audience: t.id, category: 'Leases', title: 'Your lease has been renewed.', body: `New lease ${newId} runs ${fmtDate(input.start)} – ${fmtDate(input.end)} at ${naira(input.rent)} a year.`, meta: 'Lease', tone: 'success', link: { name: 'myLease' } });
         return next;
@@ -772,7 +790,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           if (!l) return;
           next = {
             ...next,
-            leases: next.leases.map((x) => (x.id === id ? { ...x, reminders: [{ label: 'Manual renewal reminder', channels: 'Email · SMS', date: todayISO(), status: 'Delivered' as const }, ...x.reminders] } : x)),
+            leases: next.leases.map((x) => (x.id === id ? { ...x, reminders: [{ label: 'Manual renewal reminder', channels: 'In-app · Push', date: todayISO(), status: 'Delivered' as const }, ...x.reminders] } : x)),
           };
           next = notify(next, { audience: l.tenantId, category: 'Leases', title: 'Your lease is ending soon.', body: `Your lease ends on ${fmtDate(l.end)}. Let us know if you plan to renew or move out.`, meta: 'Lease', tone: 'warning', link: { name: 'myLease' } });
         });
@@ -870,14 +888,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     // ---------------- vendors, comms, docs ----------------
     addVendor: (v) => mutate((s) => ({ ...s, vendors: [...s.vendors, { ...v, id: uid('ven'), completed: 0, avgDays: 0, rating: 0, ratingCount: 0, spendThisMonth: 0 }] }), { action: 'Added vendor', record: v.name, area: 'Maintenance' }),
     setVendorStatus: (id, status) => mutate((s) => ({ ...s, vendors: s.vendors.map((v) => (v.id === id ? { ...v, status } : v)) }), { action: status === 'paused' ? 'Paused vendor' : 'Reactivated vendor', record: stateRef.current.vendors.find((v) => v.id === id)?.name ?? '', area: 'Maintenance' }),
-    sendAnnouncement: (a) => mutate((s) => {
+    sendAnnouncement: (a, tenantIds) => mutate((s) => {
       const who = s.users.find((u) => u.id === s.sessionUserId)?.name ?? 'System';
       const ann: Announcement = { ...a, id: uid('ann'), sentAt: a.scheduledFor ?? new Date().toISOString(), readPct: 0, by: who };
       if (a.status !== 'sent') return { ...s, announcements: [ann, ...s.announcements] };
-      const targets = s.tenants.filter((t) => t.status === 'active' && (!a.propertyId || t.propertyId === a.propertyId));
-      const notifs: AppNotification[] = targets.map((t) => ({ id: uid('n'), audience: t.id, category: 'Announcement', title: `${a.subject}.`, body: a.message.replace('{first_name}', t.name.split(' ')[0]).replace('{property}', s.properties.find((p) => p.id === t.propertyId)?.name ?? '').split('\n').filter(Boolean).slice(0, 2).join(' '), meta: `Announcement · ${s.properties.find((p) => p.id === t.propertyId)?.name}`, at: new Date().toISOString(), read: false, tone: 'purple' }));
-      return { ...s, announcements: [ann, ...s.announcements], notifications: [...notifs, ...s.notifications] };
-    }, { action: a.status === 'scheduled' ? 'Scheduled announcement' : a.status === 'template' ? 'Saved announcement template' : 'Sent announcement', record: a.subject, area: 'Communications' }),
+      const wanted = new Set(tenantIds);
+      const targets = s.tenants.filter((t) => wanted.has(t.id) && t.status === 'active');
+      const notifs: AppNotification[] = targets.map((t) => {
+        const property = s.properties.find((p) => p.id === t.propertyId)?.name ?? '';
+        const body = fillAnnouncement(a.message, {
+          first_name: t.name.split(' ')[0],
+          flat: s.units.find((u) => u.id === t.unitId)?.code ?? '',
+          property,
+        });
+        return { id: uid('n'), audience: t.id, category: 'Announcement', title: a.subject, body, meta: property ? `Announcement · ${property}` : 'Announcement', at: new Date().toISOString(), read: false, tone: 'purple' };
+      });
+      return { ...s, announcements: [{ ...ann, recipients: targets.length }, ...s.announcements], notifications: [...notifs, ...s.notifications] };
+    }, { action: a.status === 'template' ? 'Saved announcement template' : 'Sent announcement', record: a.subject, area: 'Communications' }),
     addDocument,
     markNotificationRead: (id) => mutate((s) => ({ ...s, notifications: s.notifications.map((n) => (n.id === id && !n.read ? { ...n, read: true } : n)) })),
     markAllNotificationsRead: (audience) => mutate((s) => ({ ...s, notifications: s.notifications.map((n) => (n.audience === audience && !n.read ? { ...n, read: true } : n)) })),
