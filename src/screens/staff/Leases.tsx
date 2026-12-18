@@ -323,7 +323,6 @@ export function RenewLeaseScreen({ id }: { id: string }) {
       <StickyFooter>
         <Button title="Previous" variant="secondary" onPress={() => (step > 1 ? setStep(step - 1) : back('leases'))} />
         <View style={{ flex: 1 }} />
-        <Button title="Save draft" variant="ghost" onPress={() => toast('Renewal draft saved')} />
         {step < 5 ? <Button title="Next" onPress={() => setStep(step + 1)} /> : <Button title="Confirm renewal" icon={Check} onPress={confirmRenewal} />}
       </StickyFooter>
     }>

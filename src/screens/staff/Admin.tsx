@@ -2,7 +2,7 @@ import { useNow } from '../../hooks/useNow';
 import React, { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import {
-  Bell, Building2, Check, CheckCheck, Download, Ellipsis, FileText, Folder, FolderPlus, House, Image as ImageIcon, KeyRound, Mail, Megaphone, MessageSquare,
+  Bell, Building2, Check, CheckCheck, Download, Ellipsis, FileText, Folder, House, Image as ImageIcon, KeyRound, Mail, Megaphone, MessageSquare,
   Pencil, Plug, Receipt, Search, Send, Settings as SettingsIcon, Shield, ShieldCheck, SlidersHorizontal, Upload, UserPlus, Users, Wrench, X, TriangleAlert,
   CircleHelp, Phone, BookOpen, LifeBuoy, RotateCcw,
 } from 'lucide-react-native';
@@ -344,7 +344,6 @@ export function DocumentsScreen() {
   const scope = useScope();
   const openDoc = useOpenDocument();
   const { route } = useRouter();
-  const toast = useToast();
   const { bp } = useBreakpoint();
   const [folder, setFolder] = useState<DocFile['folder'] | 'all'>('all');
   const [q, setQ] = useState('');
@@ -360,7 +359,7 @@ export function DocumentsScreen() {
   return (
     <Page>
       <PageHeader crumbs={[{ label: 'Dashboard', to: 'dashboard' }, { label: 'Documents' }]} title="Documents"
-        actions={<><Button title="New folder" icon={FolderPlus} variant="secondary" onPress={() => toast('Folders are managed by your administrator in this version', 'info')} />{me?.role !== 'accountant' && me?.role !== 'caretaker' ? <Button title="Upload" icon={Upload} onPress={() => setUploadOpen(true)} /> : null}</>} />
+        actions={<>{me?.role !== 'accountant' && me?.role !== 'caretaker' ? <Button title="Upload" icon={Upload} onPress={() => setUploadOpen(true)} /> : null}</>} />
       <View style={{ flexDirection: bp === 'mobile' ? 'column' : 'row', gap: 16, alignItems: 'flex-start' }}>
         <Card pad={10} style={{ width: bp === 'mobile' ? '100%' : 230 }}>
           {FOLDERS.map((f) => {
@@ -711,6 +710,7 @@ export function SettingsScreen() {
   const { state, updateSettings } = useStore();
   const toast = useToast();
   const confirm = useConfirm();
+  const { navigate } = useRouter();
   const { bp } = useBreakpoint();
   const [section, setSection] = useState('org');
   const [s, setS] = useState(state.settings);
@@ -743,7 +743,7 @@ export function SettingsScreen() {
                 <CardHeader title="Organisation" subtitle="Shown on notices, receipts and messages to tenants." />
                 <Row gap={14} style={{ marginBottom: 16 }}>
                   <View style={{ width: 52, height: 52, borderRadius: 12, backgroundColor: colors.sidebar, alignItems: 'center', justifyContent: 'center' }}><House size={24} color={colors.accent} /></View>
-                  <View><Row gap={8}><Button title="Change logo" size="sm" variant="secondary" onPress={() => toast('Logo updated')} /><Button title="Remove" size="sm" variant="ghost" /></Row><T size={11.5} color={colors.subtext} style={{ marginTop: 4 }}>PNG or SVG, at least 256 × 256 px</T></View>
+                  <View style={{ flex: 1 }}><T size={13} weight="semibold">{s.orgName || 'Your organisation'}</T><T size={11.5} color={colors.subtext} style={{ marginTop: 2 }}>You can’t upload your own logo yet.</T></View>
                 </Row>
                 <Grid cols={{ mobile: 1, tablet: 2 }} gap={14}>
                   <Input label="Business name" value={s.orgName} onChangeText={(v) => setS({ ...s, orgName: v })} />
@@ -782,7 +782,7 @@ export function SettingsScreen() {
             <Card>
               <CardHeader title="Tenant self-service" />
               <View style={{ gap: 14 }}>
-                {([['selfReport', 'Tenants can report issues from the portal', 'Requests go straight to the property’s manager'], ['selfDocs', 'Tenants can download their lease and receipts', 'From the Documents tab in their portal'], ['rateRepairs', 'Ask tenants to rate completed repairs', 'Ratings appear on the vendor’s record']] as const).map(([k, l, sub]) => (
+                {([['selfDocs', 'Tenants can upload documents', 'From the Documents tab in their portal']] as const).map(([k, l, sub]) => (
                   <Row key={k} justify="space-between" gap={12}><View style={{ flex: 1 }}><T size={13} weight="semibold">{l}</T><T size={11.5} color={colors.subtext}>{sub}</T></View><Toggle value={s[k]} onChange={(v) => setS({ ...s, [k]: v })} /></Row>
                 ))}
               </View>
@@ -792,13 +792,13 @@ export function SettingsScreen() {
             <Card>
               <CardHeader title="Security" />
               <View style={{ gap: 14 }}>
-                <Row justify="space-between"><View style={{ flex: 1 }}><T size={13} weight="semibold">Require two-step for admins</T><T size={11.5} color={colors.subtext}>Super admins and managers must use an authenticator app.</T></View><Toggle value onChange={() => toast('Two-step is always required for super admins', 'info')} /></Row>
-                <Row justify="space-between"><View style={{ flex: 1 }}><T size={13} weight="semibold">Session timeout</T><T size={11.5} color={colors.subtext}>Sign staff out after inactivity.</T></View><Select compact value="8h" onChange={() => {}} options={[{ value: '1h', label: '1 hour' }, { value: '8h', label: '8 hours' }, { value: '24h', label: '24 hours' }]} style={{ width: 130 }} /></Row>
+                <Row justify="space-between" gap={12}><View style={{ flex: 1 }}><T size={13} weight="semibold">Two-step verification</T><T size={11.5} color={colors.subtext}>Turned on per person in Users. After their password, they enter a code emailed to them.</T></View><Button title="Open Users" size="sm" variant="secondary" onPress={() => navigate('users')} /></Row>
+                <Row justify="space-between" gap={12}><View style={{ flex: 1 }}><T size={13} weight="semibold">Sessions</T><T size={11.5} color={colors.subtext}>People stay signed in until they sign out. Anyone can sign out of every device from My account.</T></View></Row>
               </View>
             </Card>
           ) : null}
           {section === 'lease' || section === 'integrations' ? (
-            <Card><EmptyState icon={section === 'lease' ? FileText : Plug} title={section === 'lease' ? 'Lease templates' : 'Integrations'} body={section === 'lease' ? 'Upload your standard tenancy agreement so new leases and renewals start from it.' : 'Payments, e-signature and accounting integrations arrive in Phase 2.'} action={section === 'lease' ? <Button title="Upload template" icon={Upload} variant="secondary" onPress={() => toast('Template uploaded')} /> : undefined} /></Card>
+            <Card><EmptyState icon={section === 'lease' ? FileText : Plug} title={section === 'lease' ? 'Lease templates' : 'Integrations'} body={section === 'lease' ? 'Templates aren’t available yet. Upload each signed tenancy agreement on its lease.' : 'Online rent payments use Paystack, set up on the server (test mode until the owner approves live payments). E-signature and accounting integrations aren’t available.'} /></Card>
           ) : null}
         </View>
       </View>
