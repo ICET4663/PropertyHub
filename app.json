@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Agon Preview",
+    "name": "PropertyHub",
     "slug": "agon-preview",
     "scheme": "propertyhub",
     "version": "1.0.0",
@@ -8,9 +8,11 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.icety7.propertyhub"
     },
     "android": {
+      "package": "com.icety7.propertyhub",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -25,16 +27,13 @@
     },
     "extra": {
       "eas": {
-        "projectId": "552f0665-e30d-4f11-9ea9-97bc22a22809"
-      }
-    },
-    "updates": {
-      "url": "https://u.expo.dev/552f0665-e30d-4f11-9ea9-97bc22a22809"
+        "projectId": "8fe4db7b-632f-4547-90de-30d683e386e0"
+      },
+      "router": {}
     },
     "runtimeVersion": {
       "policy": "appVersion"
     },
-    "owner": "arcadalabs",
     "platforms": [
       "ios",
       "android",
@@ -60,6 +59,10 @@
         }
       ],
       "expo-web-browser"
-    ]
+    ],
+    "owner": "icety7",
+    "updates": {
+      "url": "https://u.expo.dev/8fe4db7b-632f-4547-90de-30d683e386e0"
+    }
   }
 }
